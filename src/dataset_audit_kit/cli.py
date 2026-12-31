@@ -890,6 +890,21 @@ def build_parser() -> argparse.ArgumentParser:
     mcar_parser.add_argument("--json", action="store_true", help="Emit the full result as JSON")
     mcar_parser.add_argument("--fail-on-reject", action="store_true", help="Exit 1 if MCAR is rejected")
 
+    special_codes_parser = subparsers.add_parser(
+        "special-codes",
+        help="Survey codes such as 98 (don't know) or 99 (missing) left in as measurements",
+    )
+    special_codes_parser.add_argument("data", help="Path to the dataset")
+    special_codes_parser.add_argument("--columns", default=None, help="Comma-separated columns (default: every numeric column)")
+    special_codes_parser.add_argument(
+        "--codes",
+        default=None,
+        help="Comma-separated codes from your codebook; every occurrence then counts, e.g. --codes=-9,8,98",
+    )
+    special_codes_parser.add_argument("--min-samples", type=int, default=20, help="Skip columns with fewer values (default: 20)")
+    special_codes_parser.add_argument("--json", action="store_true", help="Emit the full result as JSON")
+    special_codes_parser.add_argument("--fail-on-codes", action="store_true", help="Exit 1 if any code is found")
+
     mvo_parser = subparsers.add_parser(
         "mv-outliers",
         help="Flag jointly outlying rows via robust (MCD) Mahalanobis distance",
@@ -2412,6 +2427,44 @@ def _cmd_mcar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_special_codes(args: argparse.Namespace) -> int:
+    """Handle the special-codes subcommand (survey codes left in as measurements)."""
+    import json
+
+    data = _load(args)
+    try:
+        codes = [float(c) for c in _parse_columns(args.codes) or []] if args.codes is not None else None
+        result = DatasetAuditor().special_codes_report(
+            data, columns=_parse_columns(args.columns), codes=codes, min_samples=args.min_samples
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2, default=str))
+    else:
+        print(f"Survey codes found in {result['n_flagged']} of {result['n_columns']} column(s) checked")
+        if result["columns"]:
+            table = pd.DataFrame(
+                [
+                    {
+                        "column": r["column"],
+                        "codes": ", ".join(f"{c['value']} ({c['count']}x)" for c in r["codes"]),
+                        "share": f"{r['coded_share']:.1%}",
+                        "real_values": "none" if r["real_min"] is None else f"{r['real_min']:g} to {r['real_max']:g}",
+                        "mean": _format_stat(r["mean"]),
+                        "mean_without_codes": _format_stat(r["mean_without_codes"]),
+                    }
+                    for r in result["columns"]
+                ]
+            )
+            _render_table(table, "table")
+            print("Look each code up in the codebook first: most mean a missing answer, but some mean zero (88 is 'none' in BRFSS).")
+    if args.fail_on_codes and result["n_flagged"]:
+        return 1
+    return 0
+
+
 def _cmd_label_issues(args: argparse.Namespace) -> int:
     """Handle the label-issues subcommand (confident learning)."""
     import json
@@ -3582,6 +3635,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         return _cmd_complexity(args)
     elif args.command == "mcar":
         return _cmd_mcar(args)
+    elif args.command == "special-codes":
+        return _cmd_special_codes(args)
     elif args.command == "mmd-drift":
         return _cmd_mmd_drift(args)
     elif args.command == "mv-outliers":

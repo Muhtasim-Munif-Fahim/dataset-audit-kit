@@ -179,6 +179,7 @@ _AUDIT_PHASES = (
     "rules",
     "whitespace",
     "null_patterns",
+    "special_codes",
     "sensitive",
     "outliers",
     "profiles",
@@ -3656,6 +3657,9 @@ class DatasetAuditor:
         if self.null_pattern_check:
             self._check_null_patterns(data, issues, threshold=self.null_pattern_threshold)
 
+        progress.advance("special_codes")
+        self._check_special_codes(data, issues)
+
         progress.advance("sensitive")
         if self.sensitive_check:
             self._check_sensitive_values(data, issues)
@@ -3791,16 +3795,7 @@ class DatasetAuditor:
             # Pearson chi-square
             with np.errstate(divide="ignore", invalid="ignore"):
                 chi = float(np.sum((observed - exp_counts) ** 2 / exp_counts))
-            # Survival function for chi2(df=8): use regularized gamma via math
-            # Incomplete gamma Q(s,x) = gammaincc(s, x) with s = df/2 = 4.
-            # Prefer scipy if available (already a dependency via pandas stack);
-            # fall back to a simple survival approx.
-            try:
-                from scipy.stats import chi2 as _chi2
-
-                pvalue = float(_chi2.sf(chi, 8))
-            except Exception:  # pragma: no cover
-                pvalue = float("nan")
+            pvalue = DatasetAuditor.chi_square_sf(chi, 8)
             mad = float(np.mean(np.abs(observed / n - expected)))
             rows.append(
                 {
@@ -3991,9 +3986,7 @@ class DatasetAuditor:
                 expected = obs.sum(axis=1, keepdims=True) * obs.sum(axis=0, keepdims=True) / obs.sum()
                 stat = float(np.sum((obs - expected) ** 2 / expected))
                 dof = (obs.shape[0] - 1) * (obs.shape[1] - 1)
-                from scipy.stats import chi2 as _chi2
-
-                p_value = float(_chi2.sf(stat, dof))
+                p_value = DatasetAuditor.chi_square_sf(stat, dof)
                 cramer = math.sqrt(stat / (obs.sum() * (min(obs.shape) - 1)))
             result["by"] = {
                 "column": by,
@@ -4065,8 +4058,6 @@ class DatasetAuditor:
             if missing:
                 raise ValueError(f"unknown columns: {missing}")
 
-        from scipy.stats import chi2 as _chi2
-
         rows: list[dict[str, object]] = []
         for column in numeric_cols:
             values = pd.to_numeric(frame[column], errors="coerce").to_numpy(dtype=float)
@@ -4093,7 +4084,7 @@ class DatasetAuditor:
             n = float(observed.sum())
             expected = n / 10.0
             chi = float(np.sum((observed - expected) ** 2 / expected))
-            pvalue = float(_chi2.sf(chi, 9))
+            pvalue = DatasetAuditor.chi_square_sf(chi, 9)
             shares = observed / n
             whipple = float((shares[0] + shares[5]) / 0.2)
             preferred = int(np.argmax(observed))
@@ -5035,6 +5026,27 @@ class DatasetAuditor:
                         observed=invisible,
                     )
                 )
+
+    def _check_special_codes(self, data: pd.DataFrame, issues: list[AuditIssue]) -> None:
+        """Note survey codes such as 98 or 99 that were left in as measurements."""
+        from .special_codes import special_codes_report
+
+        for row in special_codes_report(data)["columns"]:  # type: ignore[attr-defined]
+            codes = ", ".join(str(code["value"]) for code in row["codes"])
+            issues.append(
+                AuditIssue(
+                    check="special_codes",
+                    severity="info",
+                    column=str(row["column"]),
+                    message=(
+                        f"{row['coded_rows']} row(s) ({row['coded_share']:.1%}) hold {codes}, "
+                        "which look like survey codes, not measurements. The mean is "
+                        f"{row['mean']:.4g} with them and {row['mean_without_codes']:.4g} "
+                        "without. Check the codebook."
+                    ),
+                    observed=row["coded_rows"],
+                )
+            )
 
     def _check_null_patterns(
         self,
@@ -7810,6 +7822,12 @@ class DatasetAuditor:
             if change < tol:
                 break
         return mu, sigma, iterations
+
+    def special_codes_report(self, data: pd.DataFrame, **kwargs: object) -> dict[str, object]:
+        """Find survey codes; see :func:`dataset_audit_kit.special_codes.special_codes_report`."""
+        from .special_codes import special_codes_report
+
+        return special_codes_report(data, **kwargs)  # type: ignore[arg-type]
 
     def simpsons_paradox_report(
         self,

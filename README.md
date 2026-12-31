@@ -36,6 +36,7 @@ This toolkit gives you a lightweight audit layer before you launch a training jo
 - **Categorical association** (Cramér's V): pairwise association for text / low-cardinality columns via the `associate` CLI — fills the gap Pearson redundancy leaves for non-numeric features.
 - **Functional dependencies** (g3 error): exact and approximate `A -> B` dependencies (`zip -> city`, relabelled copies) via the `fd` CLI — finds redundant / derived columns and the rows that break the mapping.
 - **Little's MCAR test**: chi-square test (EM-estimated mean / covariance, per-pattern contributions) of whether numeric values are missing completely at random, via the `mcar` CLI — tells you whether dropping or mean-imputing missing rows is safe.
+- **Survey codes**: finds answers such as 98 (don't know) or 99 (missing) that were left in numeric columns as if they were measurements, via the `special-codes` CLI. `audit` notes them on every run.
 - **Multivariate drift (kernel MMD)**: two-sample maximum mean discrepancy test (Gretton et al. 2012) with a permutation p-value over all shared numeric columns jointly, plus per-column marginal tests, via the `mmd-drift` CLI — catches joint shifts (e.g. a correlation flip) that per-column PSI / KS / distance checks cannot see.
 - **Robust multivariate outliers**: FastMCD (minimum covariance determinant) location / scatter and robust Mahalanobis distances with a chi-square cutoff, via the `mv-outliers` CLI — catches rows whose *combination* of values is implausible even when every column looks normal, and lists outliers the classical distance would mask.
 - **Label issues (confident learning)**: finds rows whose label is probably wrong from out-of-sample predicted probabilities (Northcutt et al. 2021) via the `label-issues` CLI: calibrated confident joint, estimated noise rate and ranked suspicious rows with suggested labels. Reproduces `cleanlab.filter.find_label_issues` without the dependency.
@@ -122,6 +123,25 @@ The pattern table lists each missingness pattern's row count and its contributio
 res = DatasetAuditor().mcar_test_report(df, columns=["age", "income"])
 res["statistic"], res["df"], res["p_value"], res["mcar_rejected"], res["patterns"][:3]
 ```
+
+### Survey codes left in the data (`special-codes`)
+
+Household and health surveys store "don't know", "refused" and "missing" as numbers. The [DHS guide](https://www.dhsprogram.com/data/Guide-to-DHS-Statistics/Organization_of_DHS_Data.htm) lists 97 (inconsistent), 98 (don't know) and 99 (missing) for age at first sex, and warns that the mean is inflated if they stay in. The CDC's [BRFSS](https://www.cdc.gov/brfss/annual_data/2013/pdf/CODEBOOK13_LLCP_version1.pdf) uses 77 (don't know), 88 (none) and 99 (refused).
+
+`special-codes` looks for 94 to 99, 77 and 88, the same endings in wider fields (998, 9999), and the negative fillers -9, -99, -999 and -9999. A code is reported only when it stands clearly apart: the step from the real values to the code must be wider than their interquartile range and wider than any step between two real values. Ages that run up to 96, or scores out of 100, are left alone.
+
+```bash
+dataset-audit-kit special-codes survey.csv
+dataset-audit-kit special-codes survey.csv --columns age,education_years --json --fail-on-codes
+dataset-audit-kit special-codes survey.csv --codes=8,9,98,99      # codes from your codebook: every occurrence counts
+```
+
+```python
+res = DatasetAuditor().special_codes_report(df)
+res["columns"][0]  # column, codes, coded_share, real_min, real_max, mean, mean_without_codes, ...
+```
+
+One-digit codes (8, 9) and codes that directly follow the real values (age 95, then 98) look like real values, so name those with `--codes`. Look every code up before you recode it: most mean a missing answer, but 88 in BRFSS means none, so 0. `audit` adds the same finding as a note, which does not change the status or the exit code.
 
 ### Multivariate drift (`mmd-drift`)
 
@@ -564,8 +584,6 @@ The repository includes a fully self-contained demo based on the public Iris dat
 
 - Script: [`examples/demo.py`](examples/demo.py)
 - Notebook: [`examples/demo.ipynb`](examples/demo.ipynb)
-
-![Dataset audit demo](assets/demo-screenshot.svg)
 
 ## How it compares
 
