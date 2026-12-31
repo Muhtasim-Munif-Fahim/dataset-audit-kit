@@ -585,8 +585,6 @@ The repository includes a fully self-contained demo based on the public Iris dat
 - Script: [`examples/demo.py`](examples/demo.py)
 - Notebook: [`examples/demo.ipynb`](examples/demo.ipynb)
 
-![Dataset audit demo](assets/demo-screenshot.svg)
-
 ## How it compares
 
 `dataset-audit-kit` is intentionally **lightweight** — a fast pre-flight check, not a full data platform.
