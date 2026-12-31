@@ -179,6 +179,7 @@ _AUDIT_PHASES = (
     "rules",
     "whitespace",
     "null_patterns",
+    "special_codes",
     "sensitive",
     "outliers",
     "profiles",
@@ -3656,6 +3657,9 @@ class DatasetAuditor:
         if self.null_pattern_check:
             self._check_null_patterns(data, issues, threshold=self.null_pattern_threshold)
 
+        progress.advance("special_codes")
+        self._check_special_codes(data, issues)
+
         progress.advance("sensitive")
         if self.sensitive_check:
             self._check_sensitive_values(data, issues)
@@ -5022,6 +5026,27 @@ class DatasetAuditor:
                         observed=invisible,
                     )
                 )
+
+    def _check_special_codes(self, data: pd.DataFrame, issues: list[AuditIssue]) -> None:
+        """Note survey codes such as 98 or 99 that were left in as measurements."""
+        from .special_codes import special_codes_report
+
+        for row in special_codes_report(data)["columns"]:  # type: ignore[attr-defined]
+            codes = ", ".join(str(code["value"]) for code in row["codes"])
+            issues.append(
+                AuditIssue(
+                    check="special_codes",
+                    severity="info",
+                    column=str(row["column"]),
+                    message=(
+                        f"{row['coded_rows']} row(s) ({row['coded_share']:.1%}) hold {codes}, "
+                        "which look like survey codes, not measurements. The mean is "
+                        f"{row['mean']:.4g} with them and {row['mean_without_codes']:.4g} "
+                        "without. Check the codebook."
+                    ),
+                    observed=row["coded_rows"],
+                )
+            )
 
     def _check_null_patterns(
         self,
@@ -7797,6 +7822,12 @@ class DatasetAuditor:
             if change < tol:
                 break
         return mu, sigma, iterations
+
+    def special_codes_report(self, data: pd.DataFrame, **kwargs: object) -> dict[str, object]:
+        """Find survey codes; see :func:`dataset_audit_kit.special_codes.special_codes_report`."""
+        from .special_codes import special_codes_report
+
+        return special_codes_report(data, **kwargs)  # type: ignore[arg-type]
 
     def simpsons_paradox_report(
         self,
