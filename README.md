@@ -2,7 +2,6 @@
 
 [![Tests](https://github.com/Muhtasim-Munif-Fahim/dataset-audit-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/Muhtasim-Munif-Fahim/dataset-audit-kit/actions)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![PyPI](https://img.shields.io/pypi/v/dataset-audit-kit.svg)](https://pypi.org/project/dataset-audit-kit/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 `dataset-audit-kit` is a small Python library and CLI for dataset validation. It checks schema drift, missing values, duplicates, label consistency, and basic distribution shifts before a dataset reaches training or production.
@@ -249,10 +248,10 @@ v = DatasetAuditor.cramers_v(df["city"], df["region"])
 ## Installation
 
 ```bash
-pip install dataset-audit-kit
+pip install git+https://github.com/Muhtasim-Munif-Fahim/dataset-audit-kit
 
 # Development install
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
 ## Quickstart
